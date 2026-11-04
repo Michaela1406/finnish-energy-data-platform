@@ -1,105 +1,130 @@
 # Finnish Energy Data Platform
 
-A data engineering portfolio project built around Finnish electricity consumption data from **Fingrid**.
+An end-to-end data engineering portfolio project built around Finnish electricity consumption data from **Fingrid**.
 
-The project demonstrates an end-to-end data pipeline from API ingestion to analytics using **Python, PySpark, Databricks and Delta Lake**. The goal is to build the project incrementally, starting with a small working pipeline and extending it towards a more production-like data platform.
+The project demonstrates how to build a data pipeline from API ingestion and raw data storage to data transformation, validation and analytics using **Python, PySpark, Databricks and Delta Lake**.
+
+The focus is on applying data engineering principles in practice, including reliable API ingestion, incremental processing, idempotent writes, data quality and maintainable code.
 
 > **Project status: Milestone 2 — in progress**
 >
-> The first milestone focuses on establishing the core ingestion pipeline and Databricks medallion architecture. The project will be expanded with larger datasets, incremental processing, data quality checks and orchestration.
+> The core medallion pipeline is implemented, including historical backfill, incremental API ingestion, automated raw file uploads to Databricks, Silver-layer validation and Gold-layer aggregations. The next development steps focus on more robust ingestion state management, expanded data quality checks, testing and automation.
 
 ---
 
 ## Architecture
 
+The project follows the **medallion architecture**, separating raw data ingestion, data cleaning and analytical transformations.
+
 ```text
-                 Fingrid API
-                     │
-                     ▼
-             Python ingestion
-                     │
-                     ▼
-                Raw JSON
-                     │
-                     ▼
-             ┌───────────────┐
-             │    Bronze     │
-             │ Raw Delta data│
-             └───────┬───────┘
-                     │
-                     ▼
-             ┌───────────────┐
-             │    Silver     │
-             │ Cleaned &     │
-             │ validated data│
-             └───────┬───────┘
-                     │
-                     ▼
-             ┌───────────────┐
-             │     Gold      │
-             │ Analytics-    │
-             │ ready data    │
-             └───────────────┘
+                   Fingrid API
+                       |
+                       v
+                Python API Client
+                - Authentication
+                - Pagination
+                - Retry logic
+                       |
+                       v
+               Raw JSON files
+                 (local storage)
+                       |
+                       v
+             Databricks Volume
+              (Unity Catalog)
+                       |
+                       v
+                +----------+
+                |  Bronze  |
+                | Raw Delta|
+                +----------+
+                       |
+                       v
+                +----------+
+                |  Silver  |
+                | Cleaned  |
+                | Validated|
+                +----------+
+                       |
+                       v
+                +----------+
+                |   Gold   |
+                |Analytics |
+                | Aggregates|
+                +----------+
 ```
 
-The project follows the **medallion architecture**:
+### Medallion layers
 
-- **Bronze** — source data stored in Delta format with minimal transformation
-- **Silver** — cleaned, typed, deduplicated and validated data
-- **Gold** — aggregated data designed for analytics and business use
+| Layer | Purpose |
+|---|---|
+| **Bronze** | Source data stored in Delta format with minimal transformation |
+| **Silver** | Cleaned, typed, deduplicated and validated data |
+| **Gold** | Aggregated data designed for analytics and reporting |
+
+The project uses Databricks Unity Catalog to organize data and manage the different layers.
 
 ---
 
 ## Data Source
 
-The project uses electricity consumption data provided by **Fingrid**, the Finnish transmission system operator.
+The project uses electricity consumption data from **Fingrid**, the Finnish transmission system operator.
 
-The current dataset contains electricity consumption measurements at approximately **3-minute intervals**.
+- **Dataset:** 193 — Electricity consumption
+- **Source:** Fingrid Open Data API
+- **Measurement frequency:** Approximately 3-minute intervals
+- **Data format:** JSON
+- **Time handling:** UTC
 
-Each measurement contains information such as:
+Each measurement contains:
 
-- Dataset ID
-- Start time
-- End time
-- Consumption value
+| Field | Description |
+|---|---|
+| `datasetId` | Fingrid dataset identifier |
+| `startTime` | Start of measurement interval |
+| `endTime` | End of measurement interval |
+| `value` | Electricity consumption (MW) |
 
-The project currently uses Fingrid dataset **193 — electricity consumption**.
+The expected measurement frequency makes it possible to investigate data completeness by comparing actual measurements with expected timestamps.
 
 ---
 
 ## Technologies
 
-### Data ingestion
+### API ingestion and backend
 - Python
-- REST API
+- REST APIs
 - JSON
-- `requests`
+- Requests
+- urllib3
+- Python logging
 
 ### Data processing
 - PySpark
 - SQL
+- Delta Lake
 
 ### Data platform
 - Databricks
-- Delta Lake
 - Unity Catalog
+- Databricks Volumes
+- Databricks SQL Connector
+- Databricks SDK
 
-### Development
-- Git
-- GitHub
-- Python virtual environment
-- Testing
+### Testing and development
+- pytest
+- responses (HTTP mocking)
+- Git and GitHub
+- Python virtual environments
 - Environment variables
+- Modular Python code
 
-### Planned technologies
-
-As the project grows, I plan to explore:
-
-- Incremental data ingestion (ongoing)
-- Databricks Jobs / orchestration
-- Data quality monitoring
+### Planned improvements
+- Ingestion checkpointing and run metadata
+- Expanded data quality monitoring
+- Automated pipeline execution
 - CI/CD with GitHub Actions
-- Larger-scale historical datasets (ongoing)
+- Pipeline observability and orchestration
 
 ---
 
@@ -130,32 +155,114 @@ finnish-energy-data-platform/
 │   └── 03_gold_consumption.ipynb
 │
 ├── tests/
-│       └── test_fingrid_client.py
+│   └── test_fingrid_client.py
 │
 ├── .env.example
 ├── .gitignore
-├── requirements-dev.txt
+├── pytest.ini
 ├── requirements.txt
+├── requirements-dev.txt
 └── README.md
 ```
 
 ---
 
-## Pipeline
+## Pipeline Implementation
 
 ### 1. API ingestion
 
-A Python client connects to the Fingrid API and retrieves electricity consumption data for a specified time range.
+A reusable Python client retrieves electricity consumption data from the Fingrid Open Data API.
 
-The API response is stored as raw JSON before further processing.
+The client supports:
 
----
+- API authentication using an environment variable
+- Pagination to retrieve all available records for a requested time window
+- Configurable request timeouts
+- Retry handling for transient HTTP and network errors
+- Exponential backoff with jitter
+- Respecting the API's `Retry-After` header
+- Structured logging and custom API exceptions
 
-### 2. Bronze layer
+The retry policy targets temporary errors such as HTTP 429 and 5xx responses rather than retrying every failed request.
 
-The raw JSON data is loaded into Databricks and converted into a Delta table.
+The retrieved data is saved as JSON files locally before being uploaded to Databricks.
 
-The Bronze layer stays close to the original source structure so that the original data can be traced through the pipeline.
+### 2. Historical backfill
+
+A separate backfill module retrieves historical consumption data in daily batches.
+
+The backfill implementation includes:
+
+- Daily API requests
+- Separate JSON files for each day
+- Skipping days for which an output file already exists
+- Expected measurement timestamp generation
+- Completeness analysis
+- Detection of missing intervals, duplicate records and unexpected timestamps
+- CSV reports for further investigation
+
+For a complete UTC day, the expected number of measurements is 480, based on the three-minute measurement frequency.
+
+The completeness analysis helps distinguish between missing source data and potential ingestion issues.
+
+### 3. Automated raw data upload
+
+The ingestion process uploads raw JSON files to a Databricks Volume using the Databricks SDK.
+
+The upload implementation:
+
+- Checks that the local file exists
+- Checks whether the target directory is accessible
+- Creates the target directory if necessary
+- Generates a unique remote filename
+- Uploads the file without overwriting existing files
+
+Raw data is stored in the following Unity Catalog Volume structure:
+
+```text
+/Volumes/energy/raw/fingrid/consumption/
+    ├── backfill/
+    └── ingestion/
+```
+
+This separates historical backfill data from files generated by incremental ingestion.
+
+### 4. Incremental ingestion
+
+The incremental ingestion process currently determines the next ingestion window using the latest measurement timestamp in the Bronze table.
+
+The implementation:
+
+1. Queries the maximum `startTime` in `energy.bronze.consumption`.
+2. Uses a 30-minute lookback window to re-fetch recent measurements.
+3. Retrieves the data from the Fingrid API.
+4. Saves the response as a local JSON file.
+5. Uploads the raw file to the Databricks Volume.
+
+For the initial run, the process retrieves the previous 24 hours.
+
+The lookback window helps capture late-arriving or corrected measurements without repeatedly fetching the entire historical dataset.
+
+**Planned improvement: ingestion checkpointing**
+
+Using the latest event timestamp in Bronze as the ingestion progress indicator has limitations: it does not prove that an entire ingestion window was successfully processed.
+
+The next step is to introduce a separate checkpoint and run-history table to track:
+
+- Ingestion run ID
+- Requested time window
+- Run status
+- Start and completion timestamps
+- Number of records received and processed
+- Processing outcome
+
+The checkpoint will only advance after the required persistence operations have succeeded.
+
+This will separate ingestion progress from measurement timestamps and provide a more reliable recovery mechanism when pipeline executions fail.
+
+### 5. Bronze layer
+
+The Bronze layer stores the retrieved Fingrid measurements in a Delta table.
 
 **Table:**
 
@@ -163,32 +270,33 @@ The Bronze layer stays close to the original source structure so that the origin
 energy.bronze.consumption
 ```
 
----
+The Bronze notebook:
 
-### 3. Silver layer
+- Reads historical backfill and incremental ingestion JSON files from their respective Volume directories
+- Handles both raw response structures
+- Combines the incoming datasets
+- Converts timestamps and dataset identifiers to appropriate data types
+- Creates the Bronze Delta table if it does not exist
 
-The Bronze data is transformed into a cleaner analytical structure.
+The ingestion uses Delta Lake `MERGE` to implement upsert behaviour.
 
-Current transformations include:
+The measurement key consists of:
 
-- Explicit data types
-- Standardized column names
-- Timestamp conversion
-- Duplicate removal
-- Required-field validation
-- Time interval validation
-- Dataset validation
+```python
+KEY_COLUMNS = [
+    "datasetId",
+    "startTime",
+    "endTime"
+]
+```
 
-The current Silver schema is approximately:
+Existing measurements are updated when a matching key is found, while new measurements are inserted.
 
-| Column | Description |
-|---|---|
-| `dataset_id` | Fingrid dataset identifier |
-| `start_time` | Start of measurement interval |
-| `end_time` | End of measurement interval |
-| `consumption_mw` | Electricity consumption |
+This supports idempotent processing and allows corrected source values to be reflected in Bronze without creating duplicate measurement records.
 
-Invalid records are separated into a quarantine table rather than silently discarded.
+### 6. Silver layer
+
+The Silver layer transforms Bronze data into a cleaner and more consistent analytical structure.
 
 **Tables:**
 
@@ -197,128 +305,199 @@ energy.silver.consumption
 energy.silver.consumption_quarantine
 ```
 
----
+Current transformations and validation include:
 
-### 4. Gold layer
+- Explicit data type casting
+- Standardized column naming
+- Timestamp conversion
+- Required-field validation
+- Validation of measurement intervals
+- Expected dataset ID validation
+- Negative consumption value validation
+- Duplicate removal
 
-The Gold layer contains analytics-oriented data derived from the validated Silver data.
+Invalid records are separated into a quarantine table instead of being silently discarded.
 
-The first version focuses on aggregating the 3-minute measurements into hourly and daily metrics.
+The quarantine records include information about the validation failure and the time they were quarantined.
 
-#### Hourly consumption
+The current implementation also calculates measurement interval lengths and investigates intervals that differ from the expected three minutes. This is an area for further development in the validation rules.
+
+### 7. Gold layer
+
+The Gold layer contains analytical aggregations derived from the validated Silver data.
+
+The current implementation produces hourly and daily consumption tables.
+
+**Hourly consumption:**
 
 ```text
 energy.gold.hourly_consumption
 ```
 
-Example metrics:
-
+Metrics include:
 - Average consumption
 - Minimum consumption
 - Maximum consumption
 - Number of measurements
 
-#### Daily consumption
+**Daily consumption:**
 
 ```text
 energy.gold.daily_consumption
 ```
 
-Example metrics:
-
+Metrics include:
 - Average consumption
 - Minimum consumption
 - Maximum consumption
 - Number of measurements
 - Expected number of measurements
-- Data completeness
+- Data completeness percentage
 
-This demonstrates how raw high-frequency measurements can be transformed into data that is easier for analysts and business users to consume.
+The daily completeness metric compares the actual measurement count with the expected number of measurements (480 for a complete UTC day).
 
----
-
-## Data Quality
-
-Data quality is handled as part of the Silver layer rather than only at the final analytics stage.
-
-Current validation checks include:
-
-- Required fields are present
-- Timestamps are valid
-- `end_time` occurs after `start_time`
-- Dataset ID matches the expected dataset
-- Consumption values are valid
-- Duplicate measurements are removed
-
-Invalid records are stored separately in a quarantine table together with information about the validation failure.
+The current Gold implementation rebuilds the aggregation tables using overwrite operations. Incremental transformation and more robust completeness handling are planned improvements.
 
 ---
 
-## Current Progress
+## Data Quality and Reliability
 
-### Milestone 1 — Core pipeline
+Data quality is treated as part of the pipeline rather than only as a final analytics concern.
+
+The current implementation covers several areas:
+
+| Quality dimension | Current approach |
+|---|---|
+| Completeness | Historical backfill analysis and daily completeness metrics |
+| Validity | Required fields, data types and timestamp validation |
+| Consistency | Dataset ID and measurement interval checks |
+| Uniqueness | Duplicate removal and Delta MERGE using measurement keys |
+| Accuracy | Basic domain validation, with further checks planned |
+| Timeliness | Lookback window to capture late-arriving measurements |
+
+A key finding during development was that a successful API response does not necessarily mean that all expected measurements have been received.
+
+For example, a complete UTC day should contain 480 measurements, but API investigations have revealed days with fewer unique measurements.
+
+This motivates further development of automated completeness checks and ingestion monitoring.
+
+**Planned data quality improvements:**
+
+- Compare actual and expected measurement timestamps for each ingestion window.
+- Track missing intervals and completeness percentages.
+- Expand validation rules in Silver.
+- Store ingestion quality metrics alongside run metadata.
+- Introduce configurable quality thresholds.
+- Improve monitoring and investigation of quarantined records.
+
+---
+
+## Testing
+
+The Python API client is tested using `pytest` and `responses`.
+
+The current test suite covers:
+
+- Successful API responses
+- Pagination across multiple pages
+- Empty API responses
+- Pagination termination
+- HTTP errors
+- Request timeouts
+- Retry behaviour (503 followed by success)
+- Retry exhaustion
+- Authentication errors (401)
+- Invalid JSON responses
+
+HTTP requests are mocked so that the tests do not depend on the availability of the external Fingrid API.
+
+Run the tests locally with:
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+Further testing is planned for the ingestion workflow, data transformations and data quality rules.
+
+---
+
+## Configuration
+
+API credentials and Databricks connection details are provided through environment variables rather than hardcoded in the source code.
+
+The project uses the following configuration variables:
+
+```text
+FINGRID_API_KEY
+DATABRICKS_SERVER_HOSTNAME
+DATABRICKS_HTTP_PATH
+DATABRICKS_TOKEN
+```
+
+Create a local `.env` file based on `.env.example` and provide your own credentials.
+
+The `.env` file and raw data files are excluded from version control.
+
+---
+
+## Current Progress and Roadmap
+
+### Milestone 1 — Core data pipeline
 
 - [x] Fingrid API client
-- [x] API authentication through environment variables
+- [x] API authentication
+- [x] API pagination
+- [x] Retry logic and error handling
 - [x] Raw JSON ingestion
-- [x] Databricks / Unity Catalog setup
+- [x] Historical backfill
+- [x] Backfill completeness investigation and reporting
+- [x] Databricks and Unity Catalog setup
+- [x] Databricks Volume integration
 - [x] Bronze Delta layer
 - [x] Silver transformation layer
 - [x] Basic data validation
 - [x] Quarantine for invalid records
-- [x] Gold aggregation layer
-- [x] Expand historical dataset
-- [x] Improve incremental ingestion
+- [x] Gold hourly and daily aggregations
 
-### Milestone 2 — Scale and automation
-
-Planned:
+### Milestone 2 — Incremental processing and data quality
 
 - [x] Larger historical dataset
-- [x] Incremental ingestion
-- [x] Raw file automated upload to Databricks as part of incremental ingestion
-- [ ] More robust data quality checks
+- [x] Incremental API ingestion
+- [x] Automated raw file upload to Databricks
+- [x] Idempotent Bronze processing using Delta MERGE
+- [x] Initial API client unit tests
+- [ ] Separate ingestion checkpoint and run-history table
+- [ ] More robust ingestion completeness checks
+- [ ] Expanded Silver data quality validation
+- [ ] Improved testing of pipeline components
 - [ ] Automated pipeline execution
 - [ ] CI/CD with GitHub Actions
-- [ ] Improved testing
 
-### Milestone 3 — Production-like platform
+### Milestone 3 — Automation and observability
 
-Planned:
-
-- [ ] Orchestration
+- [ ] Pipeline orchestration
 - [ ] Monitoring and pipeline observability
-- [ ] Production-style incremental processing
-- [ ] Data quality monitoring
-- [ ] Analytics/dashboard layer
+- [ ] Data quality monitoring and alerting
+- [ ] Incremental Silver and Gold processing
+- [ ] Improved historical correction handling
+- [ ] Analytics and dashboard layer
 - [ ] Further cloud architecture improvements
 
 ---
 
 ## Why I Built This
 
-I wanted to fill my skill gap between software engineering and data science and decided to dive into **data engineering**. Therefore, I wanted to build something where I could apply the concepts I have been learning to a real-world dataset.
+I wanted to bridge the gap between my background in software development and data analysis and my growing interest in data engineering.
 
-Rather than focusing only on individual tools, the goal of this project is to understand how the different components fit together:
+Rather than focusing only on individual tools or theoretical concepts, I wanted to build a practical project where I could explore how the different components of a data platform work together.
 
-```text
-API
- ↓
-Ingestion
- ↓
-Storage
- ↓
-Transformation
- ↓
-Data Quality
- ↓
-Analytics
-```
+The project has given me the opportunity to work with API integrations, data ingestion, cloud-based storage, distributed data processing, data modelling, data quality and testing.
 
-The project is intentionally being developed incrementally. The first version focuses on getting the fundamentals working correctly before introducing additional infrastructure and complexity.
+I am developing it incrementally, focusing on understanding the engineering decisions behind each component and improving reliability and maintainability as the project evolves.
 
 ---
 
 ## Disclaimer
 
-This is a personal learning and portfolio project. The architecture is intentionally simplified compared with a production data platform and will evolve as the project progresses.
+This is a personal learning and portfolio project. The architecture is intentionally simplified, and some production-oriented capabilities, such as orchestration, automated monitoring and dedicated ingestion checkpointing, are still under development.
