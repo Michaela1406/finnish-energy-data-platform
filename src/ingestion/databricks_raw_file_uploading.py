@@ -12,9 +12,12 @@ load_dotenv()
 
 VOLUME_PATH = ("/Volumes/energy/raw/fingrid/consumption/")
 
-def upload_raw_file(local_path: str | Path, volume_directory: str) -> str:
+def upload_raw_file(
+    local_path: str | Path, 
+    volume_directory: str) -> str:
     """Upload a local raw-data file to a Databricks Volume."""
     logger.info(f"Uploading raw file {local_path} to volume directory {volume_directory} on Databricks")
+    
     local_file = Path(local_path)
 
     if not local_file.is_file():
@@ -24,13 +27,8 @@ def upload_raw_file(local_path: str | Path, volume_directory: str) -> str:
 
     # Give each upload a unique name so reruns don't
     # accidentally overwrite an earlier raw-data snapshot.
-    timestamp = datetime.now(timezone.utc).strftime(
-        "%Y%m%dT%H%M%SZ"
-    )
-    remote_name = (
-        f"{local_file.stem}_{timestamp}{local_file.suffix}"
-        
-    )
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    remote_name = f"{local_file.stem}_{timestamp}{local_file.suffix}"
     remote_directory = f"{VOLUME_PATH}/{volume_directory}"
     remote_path = f"{remote_directory}/{remote_name}"
     
@@ -51,7 +49,7 @@ def upload_raw_file(local_path: str | Path, volume_directory: str) -> str:
             logger.info(f"{kind}: {entry.name}")
 
     except:
-        logger.info(f"Creating remote directory {remote_directory} on Databricks")
+        logger.info(f"Creating remote directory {remote_directory} on Databricks")  #Better error handling to be added here
         workspace.files.create_directory(remote_directory)
     
     logger.info(f"Uploading file to remote path {remote_path}")
@@ -63,4 +61,3 @@ def upload_raw_file(local_path: str | Path, volume_directory: str) -> str:
     )
 
     logger.info(f"Uploaded {local_file.name} to {remote_path}")
-    return remote_path
