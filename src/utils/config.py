@@ -18,8 +18,19 @@ def get_api_key() -> str:
     
     return api_key
 
+def get_ingestion_lookback_minutes() -> int:
+    value = int(
+        os.getenv("INGESTION_LOOKBACK_MINUTES", "30")
+    )
 
-def get_latest_bronze_timestamp() -> str | None:
+    if value < 0:
+        raise ValueError(
+            "INGESTION_LOOKBACK_MINUTES must be non-negative"
+        )
+
+    return value
+
+def get_incremental_window() -> str | None:
     
     logger.info("Connecting to Databricks...")
 

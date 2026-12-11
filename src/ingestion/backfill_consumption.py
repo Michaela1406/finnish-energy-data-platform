@@ -8,6 +8,7 @@ from src.ingestion.fingrid_client import FingridClient
 
 from src.utils.config import get_api_key
 from src.utils.logging import get_logger
+from src.utils.save_json import save_json
 
 logger = get_logger(__name__)
 
@@ -82,19 +83,6 @@ def analyse_day(day: date, records: list[dict]):
         "unexpected_timestamps": len(unexpected),
         "completeness_pct": round(completeness, 2),
     }, missing, unexpected
-
-
-def save_json(path: Path, records: list[dict]):
-    path.parent.mkdir(parents=True, exist_ok=True)
-
-    with path.open("w", encoding="utf-8") as file:
-        json.dump(
-            {"data": records},
-            file,
-            indent=2,
-            ensure_ascii=False,
-        )
-
 
 def write_csv(path: Path, rows: list[dict]):
     path.parent.mkdir(parents=True, exist_ok=True)
