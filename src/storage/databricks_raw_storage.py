@@ -3,8 +3,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
-from databricks.sdk import WorkspaceClient
 from src.utils.logging import get_logger
+from src.utils.databricks_connection import get_databricks_workspace_client
 
 logger = get_logger(__name__)
 
@@ -19,6 +19,8 @@ def upload_raw_file(
     logger.info(f"Uploading raw file {local_path} to volume directory {volume_directory} on Databricks")
     
     local_file = Path(local_path)
+    
+    logger.info(f"Local file resolved to {local_file.name}")
 
     if not local_file.is_file():
         raise FileNotFoundError(
@@ -29,13 +31,11 @@ def upload_raw_file(
     # accidentally overwrite an earlier raw-data snapshot.
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     remote_name = f"{local_file.stem}_{timestamp}{local_file.suffix}"
+    logger.info(f"Remote name for upload: {remote_name}")
     remote_directory = f"{VOLUME_PATH}/{volume_directory}"
     remote_path = f"{remote_directory}/{remote_name}"
     
-    workspace = WorkspaceClient(
-        host=f"https://{os.environ['DATABRICKS_SERVER_HOSTNAME']}",
-        token=os.environ['DATABRICKS_TOKEN']
-    )
+    workspace = get_databricks_workspace_client()
     
     try:
         entries = workspace.files.list_directory_contents(

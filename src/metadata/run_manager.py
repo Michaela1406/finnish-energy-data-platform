@@ -31,7 +31,6 @@ def create_run(connection,
     return run_id
 
 
-
 def update_run_status(connection,
     run_id: str,
     status: str,

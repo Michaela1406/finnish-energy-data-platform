@@ -2,6 +2,7 @@ import os
 import certifi
 from dotenv import load_dotenv
 from databricks import sql
+from databricks.sdk import WorkspaceClient
 from src.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -9,7 +10,7 @@ logger = get_logger(__name__)
 load_dotenv()
 
 
-def get_databricks_connection() -> str | None:
+def get_databricks_connection() -> sql.Connection:
     
     logger.info("Connecting to Databricks...")
 
@@ -22,3 +23,12 @@ def get_databricks_connection() -> str | None:
         logger.info("Connection established!")
         
         return connection
+    
+def get_databricks_workspace_client() -> WorkspaceClient:
+    logger.info("Creating Databricks WorkspaceClient...")
+    client = WorkspaceClient(
+        host=f"https://{os.environ['DATABRICKS_SERVER_HOSTNAME']}",
+        token=os.environ['DATABRICKS_TOKEN']
+    )
+    logger.info("WorkspaceClient created!")
+    return client

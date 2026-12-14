@@ -8,7 +8,7 @@ from src.ingestion.fingrid_client import FingridClient
 
 from src.utils.config import get_api_key
 from src.utils.logging import get_logger
-from src.utils.save_json import save_json
+from storage.save_json_locally import save_json
 
 logger = get_logger(__name__)
 

@@ -9,9 +9,29 @@ INGESTION_CHECKPOINTS_TABLE = (
     f"{CATALOG}.{METADATA_SCHEMA}.ingestion_checkpoints"
 )
 
-def get_checkpoint(): 
-    #To be implemented
-    pass
+def get_checkpoint(
+    connection,
+    pipeline_name,
+    dataset_id
+):
+    SELECT_CHECKPOINT = f"""
+        SELECT last_successful_window_start, last_successful_window_end, last_successful_run_id
+        FROM {INGESTION_CHECKPOINTS_TABLE}
+        WHERE pipeline_name = %s AND dataset_id = %s
+        ORDER BY last_successful_window_start DESC
+        LIMIT 1
+    """
+    cursor = connection.cursor()
+    cursor.execute(SELECT_CHECKPOINT, (pipeline_name, dataset_id))
+    result = cursor.fetchone()
+    if result:
+        return {
+            "last_successful_window_start": result[0],
+            "last_successful_window_end": result[1],
+            "last_successful_run_id": result[2]
+        }
+    return None
+    
 
 def advance_checkpoint(
     connection,

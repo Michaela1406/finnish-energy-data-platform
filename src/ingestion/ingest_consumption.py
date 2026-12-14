@@ -5,14 +5,15 @@ from pathlib import Path
 from src.utils.databricks_connection import get_databricks_connection
 
 from src.ingestion.fingrid_client import FingridClient
-from src.utils.save_json import save_json
+from src.storage.save_json_locally import save_json
 from src.metadata.schema import initialize_metadata_tables
 from src.metadata.run_manager import create_run, update_run_status
 from src.metadata.checkpoint_manager import advance_checkpoint
 from src.utils.config import get_api_key, get_incremental_window
 from src.utils.logging import get_logger
 
-from ingestion.databricks_raw_file_uploading import upload_raw_file
+from src.storage.databricks_raw_storage import upload_raw_file
+from src.storage.databricks_bronze_storage import write_to_bronze
 
 from src.metadata.schema import initialize_metadata_tables
 
@@ -63,8 +64,7 @@ def ingest_consumption(
         )
         
         # 4. Persist raw data
-        filename = f"consumption_{window_start.strftime('%Y%m%d%H%M%S')}_{window_end.strftime('%Y%m%d%H%M%S')}.json"
-        output_path = INGESTION_DIR / filename
+        output_path = INGESTION_DIR / f"{run_id}.json"
 
         save_json(output_path, records)  
         
@@ -82,38 +82,39 @@ def ingest_consumption(
         logger.info("Raw data uploaded successfully.")
         
         # 5. Persist data to Bronze
-        # Should perform an idempotent MERGE.
-        # To be implemented
-        #inserted_count = write_to_bronze(
-            #connection=connection,
-            #records=records,
-        #)
+        # Performs an idempotent MERGE.
+        inserted_count = write_to_bronze(
+            connection=connection,
+            records=records,
+            run_id=run_id,
+            dataset_id=DATASET_ID,
+        )
         
         # Set this immediately after Bronze persistence
         # has been verified.
-        #bronze_committed = True
+        bronze_committed = True
         
         # 6. Record successful Bronze persistence
-        #update_run_status(
-            #connection,
-            #run_id,
-            #status="BRONZE_COMMITTED",
-            #bronze_records_inserted=inserted_count,
-        #)
+        update_run_status(
+            connection,
+            run_id,
+            status="BRONZE_COMMITTED",
+            bronze_records_inserted=inserted_count,
+        )
         
-        #logger.info("Bronze data committed successfully.")
+        logger.info("Bronze data committed successfully.")
 
         # 7. Advance checkpoint only after Bronze commit
-        #advance_checkpoint(
-            #connection=connection,
-            #pipeline_name=PIPELINE_NAME,
-            #dataset_id=DATASET_ID,
-            #window_start=window_start,
-            #window_end=window_end,
-            #run_id=run_id,
-        #)
+        advance_checkpoint(
+            connection=connection,
+            pipeline_name=PIPELINE_NAME,
+            dataset_id=DATASET_ID,
+            window_start=window_start,
+            window_end=window_end,
+            run_id=run_id,
+        )
 
-        #print(f"Ingestion completed successfully: {run_id}")
+        logger.info(f"Ingestion completed successfully: {run_id}")
         
     except Exception as exc:
 
@@ -126,7 +127,7 @@ def ingest_consumption(
                     error_message=str(exc),
                 )
             except Exception as metadata_error:
-                print(
+                logger.error(
                     f"Could not update failed run {run_id}: "
                     f"{metadata_error}"
                     )
