@@ -2,51 +2,151 @@
 
 from datetime import datetime, timezone
 import uuid
-
 from databricks import sql
+from src.utils.logging import get_logger
+logger = get_logger(__name__)
 
 CATALOG = "energy"
 METADATA_SCHEMA = "metadata"
 
 INGESTION_RUNS_TABLE = f"{CATALOG}.{METADATA_SCHEMA}.ingestion_runs"
 
-def create_run(connection,
+def create_run(
+    connection,
     pipeline_name: str,
     dataset_id: str,
     status: str,
     window_start: datetime,
     window_end: datetime,
+    started_at: datetime
 ) -> str:
+
     run_id = str(uuid.uuid4())
     now = datetime.now(timezone.utc)
-    
-    INSERT_INGESTION_RUN = f"""
-    INSERT INTO {INGESTION_RUNS_TABLE} (run_id, pipeline_name, dataset_id, status, window_start, window_end, created_at)
-    VALUES (%s, %s, %s, %s, %s, %s, %s)
-    """ 
-    cursor = connection.cursor()
-    
-    cursor.execute(INSERT_INGESTION_RUN, (run_id, pipeline_name, dataset_id, status, window_start, window_end, now))    
-    
-    return run_id
+
+    query = f"""
+        INSERT INTO {INGESTION_RUNS_TABLE}
+        (
+            run_id,
+            pipeline_name,
+            dataset_id,
+            status,
+            window_start,
+            window_end,
+            started_at,
+            created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    """
+
+    params = (
+        run_id,
+        pipeline_name,
+        dataset_id,
+        status,
+        window_start,
+        window_end,
+        started_at,
+        now,
+    )
+
+    try:
+        with connection.cursor() as cursor:
+            logger.info(
+                "Inserting ingestion run with run_id: %s",
+                run_id,
+            )
+            cursor.execute(query, params)
+
+        logger.info("Ingestion run created successfully: %s", run_id)
+
+        return run_id
+
+    except Exception:
+        logger.exception("Failed to create ingestion run: %s", run_id)
+        raise
 
 
 def update_run_status(connection,
     run_id: str,
     status: str,
-    raw_records_count: int 
-) -> None:
+    raw_records_count: int | None = None,
+    bronze_records_inserted: int | None = None,
+    completed_at: datetime | None = None,
+):
     now = datetime.now(timezone.utc)
     
-    UPDATE_INGESTION_RUN_STATUS = f"""
-    UPDATE {INGESTION_RUNS_TABLE}
-    SET status = %s,
-        raw_records_count = %s,
-        updated_at = %s
-    WHERE run_id = %s
-    """
-    cursor = connection.cursor()
-    cursor.execute(UPDATE_INGESTION_RUN_STATUS, (status, raw_records_count, now, run_id))
+    logger.info(
+        "Updating ingestion run status for run_id: %s with status: %s and raw_records_count: %s and bronze_records_inserted: %s and completed_at: %s",
+        run_id,
+        status,
+        raw_records_count,
+        bronze_records_inserted,
+        completed_at
+    )
+    
+    if raw_records_count is not None and bronze_records_inserted is None and completed_at is None:
+        query = f"""
+            UPDATE {INGESTION_RUNS_TABLE}
+            SET status = ?,
+                raw_records_count = ?,
+                updated_at = ?
+            WHERE run_id = ?
+        """
+        params = (
+            status,
+            raw_records_count,
+            now,
+            run_id,
+        )
+        
+    elif bronze_records_inserted is not None and raw_records_count is None and completed_at is None:
+        query = f"""
+            UPDATE {INGESTION_RUNS_TABLE}
+            SET status = ?,
+                bronze_records_inserted = ?,
+                updated_at = ?
+            WHERE run_id = ?
+        """
+        params = (
+            status,
+            bronze_records_inserted,
+            now,
+            run_id,
+        )
+        
+    elif completed_at is not None and raw_records_count is None and bronze_records_inserted is None:
+        query = f"""
+            UPDATE {INGESTION_RUNS_TABLE}
+            SET status = ?,
+                completed_at = ?,
+                updated_at = ?
+            WHERE run_id = ?
+        """
+        params = (
+            status,
+            completed_at,
+            now,
+            run_id,
+        )
+
+    try:
+        with connection.cursor() as cursor:
+            logger.info(
+                "Updating ingestion run status for run_id: %s",
+                run_id,
+            )
+            cursor.execute(query, params)
+
+        logger.info("Ingestion run status updated successfully: %s", run_id)
+        
+        return True
+
+    except Exception:
+        logger.exception("Failed to update ingestion run status: %s", run_id)
+        raise
+
+
 
 def get_run():
     # To be implemented

@@ -125,100 +125,101 @@ def write_to_bronze(
 
     rows = list(normalized_records.values())
 
-    cursor = connection.cursor()
-    inserted_count = 0
+    with connection.cursor() as cursor:
+        inserted_count = 0
 
-    try:
-        # 2. Ensure timestamps are interpreted as UTC
-        cursor.execute("SET TIME ZONE 'UTC'")
+        try:
+            # 2. Ensure timestamps are interpreted as UTC
+            cursor.execute("SET TIME ZONE 'UTC'")
 
-        # 3. Process records in batches
-        for batch_start in range(0, len(rows), batch_size):
-            batch = rows[batch_start:batch_start + batch_size]
+            # 3. Process records in batches
+            for batch_start in range(0, len(rows), batch_size):
+                batch = rows[batch_start:batch_start + batch_size]
 
-            values = []
+                values = []
 
-            for row in batch:
-                values.append(
-                    f"""(
-                        {_sql_integer(row["datasetId"])},
-                        {_sql_timestamp(row["windowStartTime"])},
-                        {_sql_timestamp(row["windowEndTime"])},
-                        {sql_double(row["value"])},
-                        {_sql_string(row["run_id"])}
-                    )"""
-                )
+                for row in batch:
+                    values.append(
+                        f"""(
+                            {_sql_integer(row["datasetId"])},
+                            {_sql_timestamp(row["windowStartTime"])},
+                            {_sql_timestamp(row["windowEndTime"])},
+                            {sql_double(row["value"])},
+                            {_sql_string(row["run_id"])}
+                        )"""
+                    )
 
-            # 4. Create temporary staging view
-            staging_sql = f"""
-                CREATE OR REPLACE TEMP VIEW staging_consumption AS
+                # 4. Create temporary staging view
+                staging_sql = f"""
+                    CREATE OR REPLACE TEMP VIEW staging_consumption AS
 
-                SELECT *
-                FROM VALUES
-                    {", ".join(values)}
-                AS source(
-                    datasetId,
-                    windowStartTime,
-                    windowEndTime,
-                    value,
-                    run_id
-                )
-            """
-
-            cursor.execute(staging_sql)
-
-            # 5. Count records that do not already exist
-            count_sql = f"""
-                SELECT COUNT(*)
-                FROM staging_consumption AS source
-                LEFT ANTI JOIN {BRONZE_TABLE} AS target
-                    ON target.datasetId = source.datasetId
-                    AND target.windowStartTime = source.windowStartTime
-                    AND target.windowEndTime = source.windowEndTime
-            """
-
-            cursor.execute(count_sql)
-            batch_inserted = cursor.fetchone()[0]
-            
-            logger.info(f"Batch inserted count: {batch_inserted}")
-
-            # 6. Insert only previously unseen measurements
-            merge_sql = f"""
-                MERGE INTO {BRONZE_TABLE} AS target
-
-                USING staging_consumption AS source
-
-                ON target.datasetId = source.datasetId
-                    AND target.windowStartTime = source.windowStartTime
-                    AND target.windowEndTime = source.windowEndTime
-
-                WHEN NOT MATCHED THEN
-                    INSERT (
+                    SELECT *
+                    FROM VALUES
+                        {", ".join(values)}
+                    AS source(
                         datasetId,
                         windowStartTime,
                         windowEndTime,
                         value,
                         run_id
                     )
-                    VALUES (
-                        source.datasetId,
-                        source.windowStartTime,
-                        source.windowEndTime,
-                        source.value,
-                        source.run_id
-                    )
-            """
+                """
 
-            cursor.execute(merge_sql)
+                cursor.execute(staging_sql)
 
-            inserted_count += batch_inserted
-            
-        logger.info(f"Total inserted count: {inserted_count}")
+                # 5. Count records that do not already exist
+                count_sql = f"""
+                    SELECT COUNT(*)
+                    FROM staging_consumption AS source
+                    LEFT ANTI JOIN {BRONZE_TABLE} AS target
+                        ON target.datasetId = source.datasetId
+                        AND target.startTime = source.windowStartTime
+                        AND target.endTime = source.windowEndTime
+                """
 
-        return inserted_count
+                cursor.execute(count_sql)
+                batch_inserted = cursor.fetchone()[0]
+                
+                logger.info(f"Batch inserted count: {batch_inserted}")
 
-    finally:
-        cursor.close()
+                # 6. Insert only previously unseen measurements
+                merge_sql = f"""
+                    MERGE INTO {BRONZE_TABLE} AS target
+
+                    USING staging_consumption AS source
+
+                    ON target.datasetId = source.datasetId
+                        AND target.startTime = source.windowStartTime
+                        AND target.endTime = source.windowEndTime
+
+                    WHEN NOT MATCHED THEN
+                        INSERT (
+                            datasetId,
+                            startTime,
+                            endTime,
+                            value,
+                            runID
+                        )
+                        VALUES (
+                            source.datasetId,
+                            source.windowStartTime,
+                            source.windowEndTime,
+                            source.value,
+                            source.run_id
+                        )
+                """
+
+                cursor.execute(merge_sql)
+
+                inserted_count += batch_inserted
+                
+            logger.info(f"Total inserted count: {inserted_count}")
+
+            return inserted_count
+
+        except Exception as e:
+            logger.exception("Failed to insert batch into bronze table")
+            raise
     
     
     

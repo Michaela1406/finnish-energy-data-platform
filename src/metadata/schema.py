@@ -1,4 +1,6 @@
+from src.utils.logging import get_logger
 
+logger = get_logger(__name__)
 """
 Create and initialize Delta metadata tables for ingestion tracking.
 
@@ -19,10 +21,9 @@ INGESTION_CHECKPOINTS_TABLE = (
 )
 
 
-CREATE_METADATA_SCHEMA = """
-CREATE SCHEMA IF NOT EXISTS energy.metadata
+CREATE_METADATA_SCHEMA = f"""
+CREATE SCHEMA IF NOT EXISTS {CATALOG}.{METADATA_SCHEMA}
 """
-
 
 CREATE_INGESTION_RUNS = f"""
 CREATE TABLE IF NOT EXISTS {INGESTION_RUNS_TABLE} (
@@ -46,7 +47,7 @@ CREATE TABLE IF NOT EXISTS {INGESTION_RUNS_TABLE} (
     retry_of_run_id STRING,
 
     created_at TIMESTAMP NOT NULL,
-    updated_at TIMESTAMP NOT NULL
+    updated_at TIMESTAMP
 )
 USING DELTA
 """
@@ -74,14 +75,25 @@ def initialize_metadata_tables(connection):
 
     Safe to execute repeatedly. Existing tables are not overwritten.
     """
-    cursor = connection.cursor()
+    logger.info("Initializing metadata schema and tables...")
+    logger.info("Before creating cursor")
 
     try:
-        cursor.execute(CREATE_METADATA_SCHEMA)
-        cursor.execute(CREATE_INGESTION_RUNS)
-        cursor.execute(CREATE_INGESTION_CHECKPOINTS)
+        with connection.cursor() as cursor:
+            #logger.info("Executing CREATE SCHEMA")
+            cursor.execute(CREATE_METADATA_SCHEMA)
+            #logger.info("CREATE SCHEMA executed successfully")
 
-        print("Metadata schema and tables initialized successfully.")
+            #logger.info("Executing CREATE INGESTION_RUNS")
+            cursor.execute(CREATE_INGESTION_RUNS)
+            #logger.info("CREATE INGESTION_RUNS executed successfully")
 
-    finally:
-        cursor.close()
+            #logger.info("Executing CREATE INGESTION_CHECKPOINTS")
+            cursor.execute(CREATE_INGESTION_CHECKPOINTS)
+            #logger.info("CREATE INGESTION_CHECKPOINTS executed successfully")
+
+    except Exception:
+        logger.exception("Metadata table initialization failed")
+        raise
+
+    logger.info("Metadata schema and tables initialized successfully.")

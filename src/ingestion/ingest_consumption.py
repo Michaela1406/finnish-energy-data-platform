@@ -2,7 +2,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from src.utils.databricks_connection import get_databricks_connection
+from src.utils.databricks_connection import get_databricks_connection, get_databricks_workspace_client
 
 from src.ingestion.fingrid_client import FingridClient
 from src.storage.save_json_locally import save_json
@@ -33,109 +33,139 @@ def ingest_consumption(
 ) -> None:
     """Fingrid data ingestion package."""
     
-    logger.info(f"Starting ingestion for consumption data from {window_start} to {window_end}")
+    started_at = datetime.now(timezone.utc)
     
-    connection = get_databricks_connection()
+    logger.info(f"Starting ingestion at {started_at} for consumption data from {window_start} to {window_end}")
+    
     run_id = None
     bronze_committed = False
     
-    try:
-        # 1. Ensure metadata tables exist
-        initialize_metadata_tables(connection)
-
-        # 2. Register ingestion run
-        run_id = create_run(
-            connection=connection,
-            pipeline_name=PIPELINE_NAME,
-            dataset_id=DATASET_ID,
-            status="RUNNING",
-            window_start=window_start,
-            window_end=window_end,
-        )
-
-        # 3. Extract data from Fingrid
-        api_key = get_api_key()
-        client = FingridClient(api_key=api_key)
+    with get_databricks_connection() as connection:
     
-        records = client.get_dataset(
-            dataset_id=DATASET_ID,
-            window_start=window_start,
-            window_end=window_end,
-        )
-        
-        # 4. Persist raw data
-        output_path = INGESTION_DIR / f"{run_id}.json"
+        try:
+            # 1. Ensure metadata tables exist
+            initialize_metadata_tables(connection)
+            
+            logger.info("Metadata tables initialized successfully.")
 
-        save_json(output_path, records)  
-        
-        logger.info(f"Finished ingestion for consumption data. Data saved to {output_path}")
+            # 2. Register ingestion run
+            run_id = create_run(
+                connection=connection,
+                pipeline_name=PIPELINE_NAME,
+                dataset_id=DATASET_ID,
+                status="RUNNING",
+                window_start=window_start,
+                window_end=window_end,
+                started_at=started_at
+            )
+            logger.info(f"Ingestion run created successfully with run_id: {run_id}")
 
-        upload_raw_file(output_path,VOLUME_SUB_DIRECTORY) #To be rebuild to discard the need of local storage
+            # 3. Extract data from Fingrid
+            api_key = get_api_key()
+            client = FingridClient(api_key=api_key)
+        
+            records = client.get_dataset(
+                dataset_id=DATASET_ID,
+                start_time=window_start,
+                end_time=window_end,
+            )
+            
+            logger.info(f"Extracted {len(records)} records from Fingrid.")
+            
+            # 4. Persist raw data
+            output_path = INGESTION_DIR / f"{run_id}.json"
 
-        update_run_status(
-            connection,
-            run_id,
-            status="RAW_UPLOADED",
-            raw_records_count=len(records),
-        )
-        
-        logger.info("Raw data uploaded successfully.")
-        
-        # 5. Persist data to Bronze
-        # Performs an idempotent MERGE.
-        inserted_count = write_to_bronze(
-            connection=connection,
-            records=records,
-            run_id=run_id,
-            dataset_id=DATASET_ID,
-        )
-        
-        # Set this immediately after Bronze persistence
-        # has been verified.
-        bronze_committed = True
-        
-        # 6. Record successful Bronze persistence
-        update_run_status(
-            connection,
-            run_id,
-            status="BRONZE_COMMITTED",
-            bronze_records_inserted=inserted_count,
-        )
-        
-        logger.info("Bronze data committed successfully.")
+            save_json(output_path, records)  
+            
+            logger.info(f"Finished ingestion for consumption data. Data saved to {output_path}")
 
-        # 7. Advance checkpoint only after Bronze commit
-        advance_checkpoint(
-            connection=connection,
-            pipeline_name=PIPELINE_NAME,
-            dataset_id=DATASET_ID,
-            window_start=window_start,
-            window_end=window_end,
-            run_id=run_id,
-        )
+            upload_raw_file(output_path,VOLUME_SUB_DIRECTORY) #To be rebuild to discard the need of local storage
+            
+            logger.info(f"Raw file uploaded to volume sub-directory: {VOLUME_SUB_DIRECTORY}")
 
-        logger.info(f"Ingestion completed successfully: {run_id}")
-        
-    except Exception as exc:
+            update_run_status(
+                connection,
+                run_id,
+                status="RAW_UPLOADED",
+                raw_records_count=len(records),
+            )
+            
+            logger.info("Raw data uploaded successfully.")
+            
+            # 5. Persist data to Bronze
+            # Performs an idempotent MERGE.
+            inserted_count = write_to_bronze(
+                connection=connection,
+                records=records,
+                run_id=run_id,
+                dataset_id=DATASET_ID,
+            )
+            
+            logger.info(f"Inserted count for this batch: {inserted_count}")
+            
+            # Set this immediately after Bronze persistence
+            # has been verified.
+            bronze_committed = True
+            
+            logger.info(f"Bronze committed flag set to {bronze_committed}")
+            
+            # Record successful Bronze persistence
+            update_run_status(
+                connection,
+                run_id,
+                status="BRONZE_COMMITTED",
+                bronze_records_inserted=inserted_count,
+            )
+            
+            logger.info("Bronze data committed successfully.")
 
-        if run_id is not None and not bronze_committed:
-            try:
-                update_run_status(
-                    connection,
-                    run_id,
-                    status="FAILED",
-                    error_message=str(exc),
-                )
-            except Exception as metadata_error:
-                logger.error(
-                    f"Could not update failed run {run_id}: "
-                    f"{metadata_error}"
+            # 6. Advance checkpoint only after Bronze commit
+            advance_checkpoint(
+                connection=connection,
+                pipeline_name=PIPELINE_NAME,
+                dataset_id=DATASET_ID,
+                window_start=window_start,
+                window_end=window_end,
+                run_id=run_id,
+            )
+
+            logger.info("Checkpoint advanced successfully.")
+            
+            # 7. Mark ingestion run as successful
+            completed_at = datetime.now(timezone.utc)
+
+            update_run_status(
+                connection,
+                run_id,
+                status="SUCCESS",
+                completed_at=completed_at,
+            )
+
+            logger.info(f"Ingestion completed successfully: {run_id}")
+            
+
+        except Exception as exc:
+
+            if run_id is not None:
+                try:
+                    completed_at = datetime.now(timezone.utc)
+
+                    update_run_status(
+                        connection,
+                        run_id,
+                        status="FAILED",
+                        completed_at=completed_at,
+                        error_message=str(exc),
+                    )
+
+                except Exception as metadata_error:
+                    logger.exception(
+                        "Could not update failed run %s: %s",
+                        run_id,
+                        metadata_error,
                     )
 
             raise
-
-    finally:
-        connection.close()
         
     
 
@@ -173,7 +203,7 @@ if __name__ == "__main__":
     # Ensure the incremental window is determined before ingestion
     #window_start, window_end = determine_incremental_window()
     end_time = datetime.now(timezone.utc)
-    start_time = end_time - timedelta(hours=24)
+    start_time = end_time - timedelta(hours=1)
     ingest_consumption(window_start=start_time, window_end=end_time)
 
     
