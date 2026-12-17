@@ -24,7 +24,7 @@ PIPELINE_NAME = "consumption_ingestion"
 
 INGESTION_DIR = Path("raw_data/consumption/ingestion")  # Replace with the desired path for raw consumption data
 
-VOLUME_SUB_DIRECTORY = "ingestion"
+VOLUME_PATH = ("/Volumes/energy/raw/fingrid/consumption/ingestion")
 
 
 def ingest_consumption(
@@ -33,9 +33,12 @@ def ingest_consumption(
 ) -> None:
     """Fingrid data ingestion package."""
     
+    if not window_start or not window_end:
+        raise ValueError("Both window_start and window_end must be provided.")
+    
     started_at = datetime.now(timezone.utc)
     
-    logger.info(f"Starting ingestion at {started_at} for consumption data from {window_start} to {window_end}")
+    logger.info("Starting ingestion at %s for consumption data for window %s to %s", started_at, window_start, window_end)
     
     run_id = None
     bronze_committed = False
@@ -46,7 +49,7 @@ def ingest_consumption(
             # 1. Ensure metadata tables exist
             initialize_metadata_tables(connection)
             
-            logger.info("Metadata tables initialized successfully.")
+            logger.info("1. Metadata tables initialized successfully.")
 
             # 2. Register ingestion run
             run_id = create_run(
@@ -58,7 +61,7 @@ def ingest_consumption(
                 window_end=window_end,
                 started_at=started_at
             )
-            logger.info(f"Ingestion run created successfully with run_id: {run_id}")
+            logger.info("2. Ingestion run created successfully with run_id: %s", run_id)
 
             # 3. Extract data from Fingrid
             api_key = get_api_key()
@@ -70,18 +73,18 @@ def ingest_consumption(
                 end_time=window_end,
             )
             
-            logger.info(f"Extracted {len(records)} records from Fingrid.")
+            logger.info("3. Extracted %s records from Fingrid.", len(records))
             
             # 4. Persist raw data
             output_path = INGESTION_DIR / f"{run_id}.json"
 
             save_json(output_path, records)  
             
-            logger.info(f"Finished ingestion for consumption data. Data saved to {output_path}")
+            logger.info("Records saved to %s", output_path)
 
-            upload_raw_file(output_path,VOLUME_SUB_DIRECTORY) #To be rebuild to discard the need of local storage
+            upload_raw_file(output_path,VOLUME_PATH) #To be rebuild to discard the need of local storage
             
-            logger.info(f"Raw file uploaded to volume sub-directory: {VOLUME_SUB_DIRECTORY}")
+            logger.info("Raw file uploaded to: %s", VOLUME_PATH)
 
             update_run_status(
                 connection,
@@ -90,7 +93,7 @@ def ingest_consumption(
                 raw_records_count=len(records),
             )
             
-            logger.info("Raw data uploaded successfully.")
+            logger.info("4. Raw data uploaded successfully.")
             
             # 5. Persist data to Bronze
             # Performs an idempotent MERGE.
@@ -101,13 +104,13 @@ def ingest_consumption(
                 dataset_id=DATASET_ID,
             )
             
-            logger.info(f"Inserted count for this batch: {inserted_count}")
+            logger.info("Inserted count for this batch: %s", inserted_count)
             
             # Set this immediately after Bronze persistence
             # has been verified.
             bronze_committed = True
             
-            logger.info(f"Bronze committed flag set to {bronze_committed}")
+            logger.debug("Bronze committed flag set to %s", bronze_committed)
             
             # Record successful Bronze persistence
             update_run_status(
@@ -117,7 +120,7 @@ def ingest_consumption(
                 bronze_records_inserted=inserted_count,
             )
             
-            logger.info("Bronze data committed successfully.")
+            logger.info("5. Bronze data committed successfully.")
 
             # 6. Advance checkpoint only after Bronze commit
             advance_checkpoint(
@@ -129,7 +132,7 @@ def ingest_consumption(
                 run_id=run_id,
             )
 
-            logger.info("Checkpoint advanced successfully.")
+            logger.info("6. Checkpoint advanced successfully.")
             
             # 7. Mark ingestion run as successful
             completed_at = datetime.now(timezone.utc)
@@ -141,7 +144,7 @@ def ingest_consumption(
                 completed_at=completed_at,
             )
 
-            logger.info(f"Ingestion completed successfully: {run_id}")
+            logger.info("7. Ingestion completed successfully: %s", run_id)
             
 
         except Exception as exc:
@@ -208,5 +211,3 @@ if __name__ == "__main__":
 
     
 
-    
-    

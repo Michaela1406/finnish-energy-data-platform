@@ -10,17 +10,17 @@ logger = get_logger(__name__)
 
 load_dotenv()
 
-VOLUME_PATH = ("/Volumes/energy/raw/fingrid/consumption/")
+#VOLUME_PATH = ("/Volumes/energy/raw/fingrid/consumption/")
 
 def upload_raw_file(
     local_path: str | Path, 
-    volume_directory: str) -> str:
+    volume_path: str | Path) -> str:
     """Upload a local raw-data file to a Databricks Volume."""
-    logger.info(f"Uploading raw file {local_path} to volume directory {volume_directory} on Databricks")
+    logger.info(f"Uploading raw file to {volume_path} on Databricks")
     
     local_file = Path(local_path)
     
-    logger.info(f"Local file resolved to {local_file.name}")
+    logger.info(f"Local raw file name {local_file.name}")
 
     if not local_file.is_file():
         raise FileNotFoundError(
@@ -32,27 +32,27 @@ def upload_raw_file(
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     remote_name = f"{local_file.stem}_{timestamp}{local_file.suffix}"
     logger.info(f"Remote name for upload: {remote_name}")
-    remote_directory = f"{VOLUME_PATH}/{volume_directory}"
-    remote_path = f"{remote_directory}/{remote_name}"
+    remote_path = f"{volume_path}/{remote_name}"
     
     workspace = get_databricks_workspace_client()
     
     try:
         entries = workspace.files.list_directory_contents(
-            remote_directory
+            volume_path
         )
+        
+        if not entries:
+            logger.info(f"No files found in directory: {volume_path}")
+        count_names = sum(1 for entry in entries if not entry.is_directory)
+        logger.debug(f"Number of files in directory: {count_names}")
 
-        logger.info(f"Directory is accessible: {remote_directory}")
-
-        for entry in entries:
-            kind = "Directory" if entry.is_directory else "File"
-            logger.info(f"{kind}: {entry.name}")
+        logger.info(f"Directory is accessible: {volume_path}")
 
     except:
-        logger.info(f"Creating remote directory {remote_directory} on Databricks")  #Better error handling to be added here
-        workspace.files.create_directory(remote_directory)
+        logger.info(f"Creating remote directory {volume_path} on Databricks")  #Better error handling to be added here
+        workspace.files.create_directory(volume_path)
     
-    logger.info(f"Uploading file to remote path {remote_path}")
+    logger.debug(f"Uploading file to remote path {remote_path}")
     
     workspace.files.upload_from(
         remote_path,

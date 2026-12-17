@@ -29,7 +29,6 @@ CREATE_INGESTION_RUNS = f"""
 CREATE TABLE IF NOT EXISTS {INGESTION_RUNS_TABLE} (
     run_id STRING NOT NULL,
     pipeline_name STRING NOT NULL,
-    source STRING,
     dataset_id STRING NOT NULL,
 
     status STRING NOT NULL,
@@ -75,8 +74,10 @@ def initialize_metadata_tables(connection):
 
     Safe to execute repeatedly. Existing tables are not overwritten.
     """
+    if connection is None:
+        raise ValueError("A valid Databricks connection must be provided.")
+    
     logger.info("Initializing metadata schema and tables...")
-    logger.info("Before creating cursor")
 
     try:
         with connection.cursor() as cursor:

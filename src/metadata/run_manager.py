@@ -58,7 +58,7 @@ def create_run(
             )
             cursor.execute(query, params)
 
-        logger.info("Ingestion run created successfully: %s", run_id)
+        logger.info("Ingestion run with status '%s' created successfully: %s", status, run_id)
 
         return run_id
 
@@ -77,15 +77,14 @@ def update_run_status(connection,
     now = datetime.now(timezone.utc)
     
     logger.info(
-        "Updating ingestion run status for run_id: %s with status: %s and raw_records_count: %s and bronze_records_inserted: %s and completed_at: %s",
+        "Updating ingestion run status for run_id %s with ...",
         run_id,
-        status,
-        raw_records_count,
-        bronze_records_inserted,
-        completed_at
     )
     
     if raw_records_count is not None and bronze_records_inserted is None and completed_at is None:
+        
+        logger.info("... status: %s and raw_records_count: %s", status, raw_records_count)
+        
         query = f"""
             UPDATE {INGESTION_RUNS_TABLE}
             SET status = ?,
@@ -101,6 +100,9 @@ def update_run_status(connection,
         )
         
     elif bronze_records_inserted is not None and raw_records_count is None and completed_at is None:
+        
+        logger.info("... status: %s and bronze_records_inserted: %s", status, bronze_records_inserted)
+        
         query = f"""
             UPDATE {INGESTION_RUNS_TABLE}
             SET status = ?,
@@ -116,6 +118,9 @@ def update_run_status(connection,
         )
         
     elif completed_at is not None and raw_records_count is None and bronze_records_inserted is None:
+        
+        logger.info("... status: %s and completed_at: %s", status, completed_at)
+        
         query = f"""
             UPDATE {INGESTION_RUNS_TABLE}
             SET status = ?,
@@ -132,10 +137,6 @@ def update_run_status(connection,
 
     try:
         with connection.cursor() as cursor:
-            logger.info(
-                "Updating ingestion run status for run_id: %s",
-                run_id,
-            )
             cursor.execute(query, params)
 
         logger.info("Ingestion run status updated successfully: %s", run_id)
