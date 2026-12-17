@@ -1,0 +1,3 @@
+"""
+Fingrid metadata package.
+"""
