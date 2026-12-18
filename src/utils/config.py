@@ -1,5 +1,4 @@
 import os
-import certifi
 from dotenv import load_dotenv
 from databricks import sql
 from src.utils.logging import get_logger
@@ -12,6 +11,7 @@ load_dotenv()
 
 
 def get_api_key() -> str:
+    """Retrieve the Fingrid API key from environment variables."""
     
     api_key = os.getenv("FINGRID_API_KEY")
     
@@ -21,6 +21,7 @@ def get_api_key() -> str:
     return api_key
 
 def get_ingestion_lookback_minutes() -> int:
+    """Retrieve the ingestion lookback window in minutes from environment variables."""
     value = int(
         os.getenv("INGESTION_LOOKBACK_MINUTES", "30")
     )
@@ -33,6 +34,7 @@ def get_ingestion_lookback_minutes() -> int:
     return value
 
 def get_incremental_window() -> str | None:
+    """Retrieve the latest timestamp from the bronze consumption table in Databricks."""
     
     connection = get_databricks_connection()
 
