@@ -52,10 +52,18 @@ def get_databricks_connection():
 
     
 def get_databricks_workspace_client() -> WorkspaceClient:
+    """Create and return a Databricks WorkspaceClient."""
+    
     logger.info("Creating Databricks WorkspaceClient...")
-    client = WorkspaceClient(
-        host=f"https://{os.environ['DATABRICKS_SERVER_HOSTNAME']}",
-        token=os.environ['DATABRICKS_TOKEN']
-    )
-    logger.info("WorkspaceClient created!")
-    return client
+    
+    try:
+        client = WorkspaceClient(
+            host=f"https://{os.environ['DATABRICKS_SERVER_HOSTNAME']}",
+            token=os.environ['DATABRICKS_TOKEN']
+        )
+        logger.info("WorkspaceClient created!")
+        return client
+    
+    except Exception:
+        logger.exception("Failed to create Databricks WorkspaceClient.")
+        raise

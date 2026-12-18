@@ -26,7 +26,6 @@ INGESTION_DIR = Path("raw_data/consumption/ingestion")  # Replace with the desir
 
 VOLUME_PATH = ("/Volumes/energy/raw/fingrid/consumption/ingestion")
 
-
 def ingest_consumption(
     window_start: datetime,
     window_end: datetime,
@@ -104,13 +103,13 @@ def ingest_consumption(
                 dataset_id=DATASET_ID,
             )
             
-            logger.info("Inserted count for this batch: %s", inserted_count)
+            #logger.info("Inserted count for this batch: %s", inserted_count)
             
             # Set this immediately after Bronze persistence
             # has been verified.
-            bronze_committed = True
             
-            logger.debug("Bronze committed flag set to %s", bronze_committed)
+            bronze_committed = True
+            #logger.debug("Bronze committed flag set to %s", bronze_committed)
             
             # Record successful Bronze persistence
             update_run_status(
@@ -162,11 +161,7 @@ def ingest_consumption(
                     )
 
                 except Exception as metadata_error:
-                    logger.exception(
-                        "Could not update failed run %s: %s",
-                        run_id,
-                        metadata_error,
-                    )
+                    logger.exception("Could not update failed run %s: %s", run_id, metadata_error)
 
             raise
         

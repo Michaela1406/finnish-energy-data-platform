@@ -20,6 +20,10 @@ def create_run(
     window_end: datetime,
     started_at: datetime
 ) -> str:
+    
+    if not (pipeline_name and dataset_id and status and window_start and window_end and started_at):
+        raise ValueError("All parameters must be provided.")
+    
 
     run_id = str(uuid.uuid4())
     now = datetime.now(timezone.utc)
@@ -74,6 +78,12 @@ def update_run_status(connection,
     bronze_records_inserted: int | None = None,
     completed_at: datetime | None = None,
 ):
+    
+    if not run_id:
+        raise ValueError("run_id must be provided.")
+    if not status:
+        raise ValueError("status must be provided.")
+    
     now = datetime.now(timezone.utc)
     
     logger.info(

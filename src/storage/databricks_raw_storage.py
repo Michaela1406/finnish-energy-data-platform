@@ -10,12 +10,17 @@ logger = get_logger(__name__)
 
 load_dotenv()
 
-#VOLUME_PATH = ("/Volumes/energy/raw/fingrid/consumption/")
 
 def upload_raw_file(
     local_path: str | Path, 
     volume_path: str | Path) -> str:
     """Upload a local raw-data file to a Databricks Volume."""
+    
+    if not local_path:
+        raise ValueError("local_path must be provided")
+    if not volume_path:
+        raise ValueError("volume_path must be provided")
+    
     logger.info(f"Uploading raw file to {volume_path} on Databricks")
     
     local_file = Path(local_path)
@@ -54,10 +59,15 @@ def upload_raw_file(
     
     logger.debug(f"Uploading file to remote path {remote_path}")
     
-    workspace.files.upload_from(
-        remote_path,
-        str(local_file.resolve()),
-        overwrite=False,
-    )
+    try:
+        workspace.files.upload_from(
+            remote_path,
+            str(local_file.resolve()),
+            overwrite=False,
+        )
 
-    logger.info(f"Uploaded {local_file.name} to {remote_path}")
+        logger.info(f"Uploaded {local_file.name} to {remote_path}")
+
+    except Exception as exc:
+        logger.exception(f"Failed to upload {local_file.name} to {remote_path}")
+        raise RuntimeError(f"Failed to upload {local_file.name} to {remote_path}") from exc

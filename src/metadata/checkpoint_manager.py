@@ -18,6 +18,11 @@ def get_checkpoint(
     pipeline_name,
     dataset_id
 ):
+    if not pipeline_name:
+        raise ValueError("pipeline_name must be provided")
+    if not dataset_id:
+        raise ValueError("dataset_id must be provided")
+    
     SELECT_CHECKPOINT = f"""
         SELECT last_successful_window_start, last_successful_window_end, last_successful_run_id
         FROM {INGESTION_CHECKPOINTS_TABLE}
@@ -58,12 +63,23 @@ def get_checkpoint(
 
 def advance_checkpoint(
     connection,
-        pipeline_name: str,
-        dataset_id: str,
-        window_start: datetime,
-        window_end: datetime,
-        run_id: str,
+    pipeline_name: str,
+    dataset_id: str,
+    window_start: datetime,
+    window_end: datetime,
+    run_id: str,
 ) -> None:
+    
+    if not pipeline_name:
+        raise ValueError("pipeline_name must be provided")
+    if not dataset_id:
+        raise ValueError("dataset_id must be provided")
+    if not window_start:
+        raise ValueError("window_start must be provided")
+    if not window_end:
+        raise ValueError("window_end must be provided")
+    if not run_id:
+        raise ValueError("run_id must be provided")
     
     updated_at = datetime.now(timezone.utc)
     
